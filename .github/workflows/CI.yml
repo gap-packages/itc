@@ -18,28 +18,43 @@ concurrency:
 
 jobs:
   # The CI test job
-#   test:
-#     name: ${{ matrix.gap-version }}
-#     runs-on: ubuntu-latest
-#     strategy:
-#       fail-fast: false
-#       matrix:
-#         gap-version:
-#           - 'devel'   # current GAP development version from git
-#           - 'latest'  # latest GAP release
-#           - 'minimal' # oldest GAP release supported by this package
-# 
-#     steps:
-#       - uses: actions/checkout@v7
-#       - uses: gap-actions/setup-gap@v3
-#         with:
-#           gap-version: ${{ matrix.gap-version }}
-#       - uses: gap-actions/build-pkg@v3
-#       - uses: gap-actions/run-pkg-tests@v4
-#       - uses: gap-actions/run-pkg-tests@v4
-#         with:
-#           mode: onlyneeded
-#       - uses: gap-actions/process-coverage@v3
-#       - uses: codecov/codecov-action@v6
-#         with:
-#           token: ${{ secrets.CODECOV_TOKEN }}
+  test:
+    name: ${{ matrix.gap-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        gap-version:
+          - 'devel'   # current GAP development version from git
+          - 'latest'  # latest GAP release
+          - '4.11'    # oldest GAP release supported by the current XGAP
+
+    steps:
+      - uses: actions/checkout@v7
+      - name: 'Install X Window development files'
+        run: |
+          sudo apt-get update
+          sudo apt-get install libx11-dev libxaw7-dev xvfb
+      - uses: gap-actions/setup-gap@v3
+        with:
+          gap-version: ${{ matrix.gap-version }}
+      - uses: gap-actions/install-pkg@v1
+        with:
+          packages: xgap
+      - uses: gap-actions/build-pkg@v3
+      # ITC can only be loaded from XGAP, so gap-actions/run-pkg-tests does not
+      # work. XGAP does not pass on GAP's exit status, see tst/run.g
+      - name: 'Run tests in XGAP'
+        run: |
+          mkdir -p coverage /tmp/gaproot/pkg
+          ln -f -s $PWD /tmp/gaproot/pkg/
+          export TERM=dumb  # as xgap.sh does
+          xvfb-run -a timeout 600 $GAPROOT/pkg/xgap/bin/*/xgap -G $GAPROOT/gap -- \
+              -l "/tmp/gaproot;" --quitonbreak \
+              --cover coverage/itc.coverage tst/run.g || true
+          cat itc-tst.log
+          grep -qx true itc-tst.status
+      - uses: gap-actions/process-coverage@v3
+      - uses: codecov/codecov-action@v6
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
